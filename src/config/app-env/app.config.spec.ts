@@ -24,6 +24,8 @@ describe('appConfig', () => {
       expect(module.get(appConfig.KEY)).toEqual({
         port: 4100,
         globalPrefix: 'short-service',
+        zookeeperConnectionString: 'localhost:2181',
+        zookeeperWorkerRoot: '/url-shortener/workers',
       });
       const config = module.get(ConfigService);
       expect(config.getOrThrow('appConfig.port')).toBe(4100);

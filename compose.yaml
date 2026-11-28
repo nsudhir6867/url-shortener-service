@@ -1,0 +1,85 @@
+x-zookeeper: &zookeeper
+  image: zookeeper:3.9.7
+  restart: unless-stopped
+  environment: &zookeeper-environment
+    ZOO_SERVERS: server.1=zookeeper-1:2888:3888;2181 server.2=zookeeper-2:2888:3888;2181 server.3=zookeeper-3:2888:3888;2181
+    ZOO_STANDALONE_ENABLED: 'false'
+    ZOO_ADMINSERVER_ENABLED: 'false'
+    ZOO_4LW_COMMANDS_WHITELIST: srvr
+    ZOO_AUTOPURGE_PURGEINTERVAL: '1'
+    ZOO_AUTOPURGE_SNAPRETAINCOUNT: '3'
+  healthcheck:
+    test: ['CMD', 'zkServer.sh', 'status']
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 30s
+
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      GLOBAL_PREFIX: ${GLOBAL_PREFIX:-short-service}
+      ZOOKEEPER_CONNECTION_STRING: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      ZOOKEEPER_WORKER_ROOT: /url-shortener/workers
+    ports:
+      - '${PORT:-3000}:3000'
+    depends_on:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/' + process.env.GLOBAL_PREFIX.trim().replace(/^\\/+|\\/+$$/g, ''), { signal: AbortSignal.timeout(3000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  zookeeper-1:
+    <<: *zookeeper
+    hostname: zookeeper-1
+    environment:
+      <<: *zookeeper-environment
+      ZOO_MY_ID: '1'
+    volumes:
+      - zookeeper-1-data:/data
+      - zookeeper-1-datalog:/datalog
+
+  zookeeper-2:
+    <<: *zookeeper
+    hostname: zookeeper-2
+    environment:
+      <<: *zookeeper-environment
+      ZOO_MY_ID: '2'
+    volumes:
+      - zookeeper-2-data:/data
+      - zookeeper-2-datalog:/datalog
+
+  zookeeper-3:
+    <<: *zookeeper
+    hostname: zookeeper-3
+    environment:
+      <<: *zookeeper-environment
+      ZOO_MY_ID: '3'
+    volumes:
+      - zookeeper-3-data:/data
+      - zookeeper-3-datalog:/datalog
+
+volumes:
+  zookeeper-1-data:
+  zookeeper-1-datalog:
+  zookeeper-2-data:
+  zookeeper-2-datalog:
+  zookeeper-3-data:
+  zookeeper-3-datalog:

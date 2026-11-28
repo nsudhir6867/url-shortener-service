@@ -1,4 +1,8 @@
 import { Module } from '@nestjs/common';
+import { ZookeeperService } from './zookeeper.service.js';
 
-@Module({})
+@Module({
+  providers: [ZookeeperService],
+  exports: [ZookeeperService],
+})
 export class ZookeeperModule {}

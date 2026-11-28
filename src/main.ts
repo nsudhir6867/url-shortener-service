@@ -9,6 +9,7 @@ async function bootstrap() {
   });
   const config = app.get<ConfigType<typeof appConfig>>(appConfig.KEY);
   app.setGlobalPrefix(config.globalPrefix);
+  app.enableShutdownHooks();
   await app.listen(config.port);
 }
 await bootstrap();

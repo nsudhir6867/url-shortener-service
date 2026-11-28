@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+.git
+.env*
+!.env.example
+.aws
+.agents
+.codex
+*.log
+*.tsbuildinfo
+.DS_Store

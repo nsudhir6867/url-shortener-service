@@ -54,6 +54,69 @@ separate validation file and combine it in `env.validation.ts` using `.concat()`
 
 ## Compile and run the project
 
+### Kubernetes (three application replicas)
+
+See [the Kubernetes deployment guide](k8s/README.md) for running three
+URL-shortener replicas with a persistent three-member ZooKeeper ensemble,
+including Minikube commands and production deployment considerations.
+
+### Docker and Docker Compose
+
+Start the application and a three-node ZooKeeper ensemble (Docker Engine and
+Docker Compose v2 required):
+
+```bash
+docker compose up --build -d --wait
+curl http://localhost:3000/short-service
+docker compose ps
+docker compose logs -f app
+```
+
+Compose reads `PORT` (the host port, default `3000`) and `GLOBAL_PREFIX` (default
+`short-service`) from your shell or `.env`. Adjust the curl URL if you override
+either. The application always listens on port `3000` inside its container.
+The image uses Node.js 24, builds TypeScript in a separate stage, includes only
+production dependencies, and runs as the non-root `node` user. Local `.env` files
+are excluded from the image.
+
+ZooKeeper uses the [official Docker image](https://hub.docker.com/_/zookeeper)
+with three voting members and separate persistent data and transaction-log
+volumes for each member. Compose waits for all three members to become healthy
+before starting the app. Once running, the ensemble can tolerate one member
+being unavailable. All containers run on one Docker host, so this setup does
+not provide resilience against host failure.
+
+ZooKeeper ports are accessible only within the Compose network. The app receives
+`ZOOKEEPER_CONNECTION_STRING=zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181`.
+`ZookeeperService` is currently an empty scaffold; this provisions the ensemble
+and connection setting, but application-level ZooKeeper operations still need
+to be implemented. The HTTP health check verifies the app's root route, not a
+ZooKeeper client session.
+
+Inspect the ensemble or open its CLI:
+
+```bash
+docker compose exec zookeeper-1 zkServer.sh status
+docker compose exec zookeeper-1 zkCli.sh -server zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+```
+
+Stop the stack while keeping ZooKeeper data:
+
+```bash
+docker compose down
+```
+
+`docker compose down -v` also deletes the ensemble's persisted data.
+
+To build and run only the application:
+
+```bash
+docker build -t url-shortener-service .
+docker run --rm --init -p 3000:3000 -e PORT=3000 -e GLOBAL_PREFIX=short-service url-shortener-service
+```
+
+### Local Node.js
+
 ```bash
 # development
 $ npm run start

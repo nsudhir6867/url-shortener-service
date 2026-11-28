@@ -2,10 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
+import { HealthController } from './health.controller.js';
 import { AppService } from './app.service.js';
 import { validateEnvironment } from './config/env.validation.js';
 import { ShortenerModule } from './shortener/shortener.module.js';
-import { ZookeeperService } from './zookeeper/zookeeper.service.js';
 import { ZookeeperModule } from './zookeeper/zookeeper.module.js';
 import appConfig from './config/app-env/app.config.js';
 
@@ -28,7 +28,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ShortenerModule,
     ZookeeperModule,
   ],
-  controllers: [AppController],
-  providers: [AppService, ZookeeperService],
+  controllers: [AppController, HealthController],
+  providers: [AppService],
 })
 export class AppModule {}
