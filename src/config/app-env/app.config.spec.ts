@@ -9,6 +9,10 @@ describe('appConfig', () => {
   it('provides the validated environment as a typed configuration group', async () => {
     vi.stubEnv('PORT', '4100');
     vi.stubEnv('GLOBAL_PREFIX', 'short-service');
+    vi.stubEnv(
+      'DATABASE_URL',
+      'postgresql://user:password@localhost/shortener',
+    );
 
     const module = await Test.createTestingModule({
       imports: [

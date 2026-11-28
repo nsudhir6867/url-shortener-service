@@ -8,6 +8,8 @@ import { validateEnvironment } from './config/env.validation.js';
 import { ShortenerModule } from './shortener/shortener.module.js';
 import { ZookeeperModule } from './zookeeper/zookeeper.module.js';
 import appConfig from './config/app-env/app.config.js';
+import databaseConfig from './config/database-env/database.config.js';
+import { DatabaseModule } from './database/database.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -15,7 +17,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig],
+      load: [appConfig, databaseConfig],
       validate: validateEnvironment,
     }),
     // Distributed tracing, auto-correlated logs, request/job metrics, error
@@ -26,6 +28,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'url-shortener-service',
     }),
     ShortenerModule,
+    DatabaseModule,
     ZookeeperModule,
   ],
   controllers: [AppController, HealthController],

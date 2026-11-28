@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ZookeeperService } from '../zookeeper/zookeeper.service.js';
+import { ShortenerRepository } from './shortener.repository.js';
 
 const BASE62_ALPHABET =
   '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -24,7 +25,10 @@ export class ShortenerService {
   private sequence = 0n;
   private lastTimestamp = -1n;
 
-  constructor(private readonly zookeeperService: ZookeeperService) {}
+  constructor(
+    private readonly zookeeperService: ZookeeperService,
+    private readonly repository: ShortenerRepository,
+  ) {}
 
   async short(originalUrl: string): Promise<ShortenedUrl> {
     this.validateUrl(originalUrl);
@@ -37,10 +41,10 @@ export class ShortenerService {
     }
 
     const id = await this.nextId(BigInt(workerId));
-    return {
+    return this.repository.create({
       originalUrl,
       shortCode: this.encodeBase62(id),
-    };
+    });
   }
 
   private async nextId(workerId: bigint): Promise<bigint> {

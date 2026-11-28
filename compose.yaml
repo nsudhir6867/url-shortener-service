@@ -26,9 +26,12 @@ services:
       GLOBAL_PREFIX: ${GLOBAL_PREFIX:-short-service}
       ZOOKEEPER_CONNECTION_STRING: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
       ZOOKEEPER_WORKER_ROOT: /url-shortener/workers
+      DATABASE_URL: postgresql://url_shortener:${POSTGRES_PASSWORD:-url_shortener}@postgres:5432/url_shortener
     ports:
       - '${PORT:-3000}:3000'
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       zookeeper-1:
         condition: service_healthy
       zookeeper-2:
@@ -45,6 +48,32 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: url_shortener
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-url_shortener}
+      POSTGRES_DB: url_shortener
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5435}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U url_shortener -d url_shortener']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    command: ['node', 'scripts/migrate.mjs']
+    environment:
+      DATABASE_URL: postgresql://url_shortener:${POSTGRES_PASSWORD:-url_shortener}@postgres:5432/url_shortener
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   zookeeper-1:
     <<: *zookeeper
@@ -77,6 +106,7 @@ services:
       - zookeeper-3-datalog:/datalog
 
 volumes:
+  postgres-data:
   zookeeper-1-data:
   zookeeper-1-datalog:
   zookeeper-2-data:

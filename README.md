@@ -1,202 +1,416 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# URL shortener service
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A NestJS service that generates Base62 short codes, stores URL mappings in
+PostgreSQL, and uses ZooKeeper to assign worker IDs across application replicas.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+This guide starts from a fresh copy of the project. Choose **Minikube** for three
+application replicas, or **Docker Compose** to run the complete stack locally.
+The Minikube instructions below target macOS with Docker Desktop, as verified
+for this project. Other environments need a database hostname reachable from
+inside their cluster.
 
-## Description
+## 1. Prepare your machine and project folder
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+Install and start Docker Desktop with Docker Compose v2. For the Minikube path,
+also install Node.js 24 with npm, Minikube, and kubectl.
 
-## Project setup
+Open a terminal in the copied project's root directory—the folder containing
+`package.json`, `compose.yaml`, and `k8s/`. Run all project commands below from
+that folder, rather than your home directory. Replace the path below with the
+location of your copy:
 
 ```bash
-$ npm install
+cd /path/to/url-shortener-service
+ls package.json compose.yaml k8s/namespace.yaml
 ```
 
-Copy `.env.example` to `.env` for local configuration (keep any existing values):
+Run each command block in order and stop if a command fails. Copy multiline
+commands as a whole: the backslash must be the last character on its line, with
+no blank line before the continuation.
+
+Check the required tools:
+
+```bash
+docker info
+docker compose version
+
+# Also required for the Minikube instructions:
+node --version
+npm --version
+minikube version
+kubectl version --client
+```
+
+## 2. Create your local configuration
+
+Copy the example without overwriting an existing `.env`:
 
 ```bash
 cp -n .env.example .env
 ```
 
-`PORT` and `GLOBAL_PREFIX` are required. `PORT` must be an integer from 1 to
-65535, and `GLOBAL_PREFIX` must be a non-empty string. Joi validation in
-`src/config/app-env/app.validation.ts` defines the app environment rules, and
-`src/config/env.validation.ts` combines group schemas and prevents startup when
-any required variable is missing or invalid.
-The app loads `.env` automatically; variables supplied by the environment take
-precedence. Local `.env` files are ignored by Git.
+For a fresh local setup, `.env` should contain:
 
-`src/config/app-env/app.config.ts` groups these variables under the `appConfig` namespace
-as `appConfig.port` and `appConfig.globalPrefix`. Inject `appConfig.KEY` with
-`ConfigType<typeof appConfig>` for typed access, or read the dotted keys through
-`ConfigService`. Add further groups with `registerAs` and include their factories
-in `ConfigModule.forRoot({ load: [...] })`. Define each group's Joi schema in a
-separate validation file and combine it in `env.validation.ts` using `.concat()`.
+```dotenv
+PORT=3000
+GLOBAL_PREFIX=short-service
+DATABASE_URL=postgresql://url_shortener:url_shortener@localhost:5435/url_shortener
+```
 
-## Compile and run the project
+These are development credentials. The following commands assume these defaults.
+If you change the database password or host port, update the corresponding URLs
+and Compose settings (`POSTGRES_PASSWORD` and `POSTGRES_PORT`) together.
+Changing `POSTGRES_PASSWORD` does not reset a password in an existing database
+volume.
 
-### Kubernetes (three application replicas)
+PostgreSQL uses host port **5435**, so another database can continue using 5432.
+The address depends on where the application or command runs:
 
-See [the Kubernetes deployment guide](k8s/README.md) for running three
-URL-shortener replicas with a persistent three-member ZooKeeper ensemble,
-including Minikube commands and production deployment considerations.
+| Client                                                 | PostgreSQL address          |
+| ------------------------------------------------------ | --------------------------- |
+| Commands on your Mac, including `npm run db:migrate`   | `localhost:5435`            |
+| Application pods in this Docker Desktop/Minikube setup | `host.docker.internal:5435` |
+| Application and migration containers in Compose        | `postgres:5432`             |
 
-### Docker and Docker Compose
+Inside a pod, `localhost` refers to that pod. Kubernetes does **not** read the
+project's `.env`; its database URL must be supplied through a Secret.
 
-Start the application and a three-node ZooKeeper ensemble (Docker Engine and
-Docker Compose v2 required):
+## Option A: Run with Minikube
+
+Follow steps **3 → 4 → 5 → 6 → 7 → 8 → 9** in order. The required sequence is:
+PostgreSQL → migrations → Minikube → namespace → Secret → image/deployment →
+readiness → port-forward → API requests. Do not delete the namespace between
+these steps.
+
+### 3. Install dependencies and start PostgreSQL
+
+```bash
+npm ci
+docker compose up -d --wait postgres
+docker compose ps postgres
+```
+
+PostgreSQL should report `healthy`. This starts only the database; Kubernetes
+will run the application and ZooKeeper.
+
+### 4. Create the database schema
+
+Use the Mac's database address explicitly so a previously exported URL cannot
+override it:
+
+```bash
+DATABASE_URL='postgresql://url_shortener:url_shortener@localhost:5435/url_shortener' npm run db:migrate
+```
+
+The first run prints `Applied 001_create_urls.sql`. Later runs skip migrations
+that have already been applied. Verify that the table exists:
+
+```bash
+docker compose exec postgres psql -U url_shortener -d url_shortener -c '\d url_shortener.urls'
+```
+
+### 5. Start Minikube and create the namespace
+
+```bash
+minikube start -p minikube --driver=docker --cpus=2 --memory=4096
+kubectl --context minikube create namespace url-shortener \
+  --dry-run=client -o yaml | kubectl --context minikube apply -f -
+kubectl --context minikube get namespace url-shortener
+```
+
+All Kubernetes commands below specify `--context minikube` so they target the
+same cluster regardless of your current context. The namespace must show
+`Active` before you run step 6. If it is `Terminating` after an earlier deletion,
+wait for deletion to finish and rerun the namespace creation command.
+
+### 6. Create and verify the database Secret
+
+Use the address reachable from the pods, not the `localhost` URL in `.env`:
+
+```bash
+kubectl --context minikube -n url-shortener create secret generic url-shortener-database \
+  --from-literal=DATABASE_URL='postgresql://url_shortener:url_shortener@host.docker.internal:5435/url_shortener' \
+  --dry-run=client -o yaml | kubectl --context minikube apply -f -
+
+kubectl --context minikube -n url-shortener get secret url-shortener-database
+```
+
+The last command must show `url-shortener-database` with one data entry. It does
+not print the credentials. **Complete this step before deploying the app.**
+The command can also update an existing Secret. If app containers are already
+running when you update it, restart the deployment to load the new value.
+
+### 7. Build the application image and deploy
+
+```bash
+minikube -p minikube image build -t url-shortener-service:k8s-local .
+kubectl --context minikube apply -k k8s
+kubectl --context minikube -n url-shortener rollout status statefulset/zookeeper --timeout=300s
+kubectl --context minikube -n url-shortener rollout status deployment/url-shortener --timeout=300s
+kubectl --context minikube -n url-shortener get pods
+```
+
+Wait for three `url-shortener` pods and three `zookeeper` pods, each showing
+`1/1 Running`. PostgreSQL runs in Docker Compose, so it will not appear in
+`kubectl get pods`.
+
+If a command fails, resolve that error before continuing. See troubleshooting
+below for database and container configuration errors.
+
+### 8. Expose the service locally
+
+```bash
+kubectl --context minikube -n url-shortener port-forward service/url-shortener 3000:80
+```
+
+Keep this terminal open. Use another terminal for the requests in step 9.
+After deleting/recreating the deployment or when the forwarded pod is replaced,
+the port-forward can stop. Run the command above again before sending requests.
+Healthy pods alone do not make the service available on `localhost:3000`.
+If port 3000 is already occupied, use `3001:80` and change the request URLs to
+port 3001. If switching from the full Compose stack, you can stop its app with
+`docker compose stop app` to free port 3000.
+
+## 9. Verify the application and stored data
+
+Check readiness:
+
+```bash
+curl --fail-with-body http://localhost:3000/short-service/health/ready
+```
+
+Expected response:
+
+```json
+{ "status": "ok" }
+```
+
+Create a short code:
+
+```bash
+curl --fail-with-body -X POST http://localhost:3000/short-service/shortener \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/article"}'
+```
+
+The response contains `originalUrl` and a generated `shortCode`. The mapping is
+stored before the response is returned. Verify it in PostgreSQL:
+
+```bash
+docker compose exec postgres psql -U url_shortener -d url_shortener \
+  -c 'SELECT short_code, original_url, created_at FROM url_shortener.urls ORDER BY created_at DESC LIMIT 5;'
+```
+
+The service currently creates and stores codes; a redirect endpoint is not yet
+implemented.
+
+## Option B: Run everything with Docker Compose
+
+After steps 1–2, run:
 
 ```bash
 docker compose up --build -d --wait
-curl http://localhost:3000/short-service
-docker compose ps
-docker compose logs -f app
+docker compose ps -a
 ```
 
-Compose reads `PORT` (the host port, default `3000`) and `GLOBAL_PREFIX` (default
-`short-service`) from your shell or `.env`. Adjust the curl URL if you override
-either. The application always listens on port `3000` inside its container.
-The image uses Node.js 24, builds TypeScript in a separate stage, includes only
-production dependencies, and runs as the non-root `node` user. Local `.env` files
-are excluded from the image.
+Compose starts PostgreSQL, a three-member ZooKeeper ensemble, and one application
+container. It runs the schema migration before starting the app and supplies the
+container database URL automatically. The `migrate` container exiting with code
+`0` is expected. No Kubernetes Secret, Minikube, local npm install, or port-forward
+is needed for this option.
 
-ZooKeeper uses the [official Docker image](https://hub.docker.com/_/zookeeper)
-with three voting members and separate persistent data and transaction-log
-volumes for each member. Compose waits for all three members to become healthy
-before starting the app. Once running, the ensemble can tolerate one member
-being unavailable. All containers run on one Docker host, so this setup does
-not provide resilience against host failure.
-
-ZooKeeper ports are accessible only within the Compose network. The app receives
-`ZOOKEEPER_CONNECTION_STRING=zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181`.
-`ZookeeperService` is currently an empty scaffold; this provisions the ensemble
-and connection setting, but application-level ZooKeeper operations still need
-to be implemented. The HTTP health check verifies the app's root route, not a
-ZooKeeper client session.
-
-Inspect the ensemble or open its CLI:
+Use the requests in step 9 above to verify the application. If startup fails, inspect:
 
 ```bash
-docker compose exec zookeeper-1 zkServer.sh status
-docker compose exec zookeeper-1 zkCli.sh -server zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+docker compose logs --tail=100 postgres migrate app
 ```
 
-Stop the stack while keeping ZooKeeper data:
+## Troubleshooting
+
+### Curl cannot connect to `localhost:3000`
+
+Check that the application pods are ready, then start (or restart) port-forward:
+
+```bash
+kubectl --context minikube -n url-shortener get pods
+kubectl --context minikube -n url-shortener port-forward service/url-shortener 3000:80
+```
+
+Wait for `Forwarding from 127.0.0.1:3000 -> 3000` and keep that terminal open.
+In another terminal, verify connectivity before retrying the POST request:
+
+```bash
+curl --fail-with-body http://localhost:3000/short-service/health/ready
+```
+
+This applies to the Minikube setup. The full Compose stack exposes port 3000
+directly and does not require port-forward.
+
+### `namespaces "url-shortener" not found`
+
+Create the namespace before the Secret. These commands are safe to repeat and
+use the same context explicitly:
+
+```bash
+kubectl --context minikube create namespace url-shortener \
+  --dry-run=client -o yaml | kubectl --context minikube apply -f -
+kubectl --context minikube get namespace url-shortener
+kubectl --context minikube -n url-shortener create secret generic url-shortener-database \
+  --from-literal=DATABASE_URL='postgresql://url_shortener:url_shortener@host.docker.internal:5435/url_shortener' \
+  --dry-run=client -o yaml | kubectl --context minikube apply -f -
+kubectl --context minikube -n url-shortener get secret url-shortener-database
+```
+
+Then continue from step 7 in the project directory. Exporting `DATABASE_URL`
+does not create a namespace or Secret.
+
+### `CreateContainerConfigError`
+
+Inspect the waiting reason and verify the Secret in the intended cluster:
+
+```bash
+kubectl --context minikube -n url-shortener describe pods -l app=url-shortener
+kubectl --context minikube -n url-shortener get secret url-shortener-database
+```
+
+If the Secret is missing, verify the namespace in step 5, then repeat step 6. Pods retry automatically after it is
+created. Recreating the namespace deletes its Secrets, so repeat step 6 after
+that too. Changing `.env` or starting PostgreSQL does not create this Secret.
+
+To locate a Secret accidentally created in a different context or namespace:
+
+```bash
+kubectl config get-contexts
+kubectl config current-context
+
+while IFS= read -r context; do
+  echo "Context: $context"
+  kubectl --context="$context" get secrets --all-namespaces \
+    --field-selector=metadata.name=url-shortener-database \
+    --request-timeout=10s
+done < <(kubectl config get-contexts -o name)
+```
+
+Run this loop in Bash or Zsh. An access or connection error means that context
+could not be checked.
+
+### Database connection errors or pods that are not ready
+
+```bash
+docker compose ps postgres
+kubectl --context minikube -n url-shortener logs deployment/url-shortener --all-pods=true --all-containers=true --tail=100
+```
+
+Ensure the database is healthy, migrations succeeded, and the Secret uses
+`host.docker.internal:5435` for this setup. Authentication errors mean the
+credentials do not match the database. A missing `url_shortener.urls` table
+means step 4 has not completed against that database.
+
+After correcting a Secret used by running containers:
+
+```bash
+kubectl --context minikube -n url-shortener rollout restart deployment/url-shortener
+kubectl --context minikube -n url-shortener rollout status deployment/url-shortener --timeout=300s
+```
+
+## Rebuild after code changes
+
+Do not use `kubectl delete -k k8s` for a routine rebuild: it deletes the namespace,
+including the manually created database Secret and ZooKeeper PVCs. Applying
+`-k k8s` alone does not recreate the Secret.
+
+For Minikube:
+
+```bash
+minikube -p minikube image build -t url-shortener-service:k8s-local .
+kubectl --context minikube apply -k k8s
+kubectl --context minikube -n url-shortener rollout restart deployment/url-shortener
+kubectl --context minikube -n url-shortener rollout status deployment/url-shortener --timeout=300s
+```
+
+If the change adds a migration, run step 4 before restarting the application.
+For Compose, rerun `docker compose up --build -d --wait`.
+
+## Recover after deleting the Kubernetes manifests
+
+If you already ran `kubectl --context minikube delete -k k8s`, recreate the
+namespace **and database Secret** before applying the application manifests.
+For the default local database configuration, run from the project root:
+
+```bash
+docker compose up -d --wait postgres
+DATABASE_URL='postgresql://url_shortener:url_shortener@localhost:5435/url_shortener' npm run db:migrate
+kubectl --context minikube create namespace url-shortener \
+  --dry-run=client -o yaml | kubectl --context minikube apply -f -
+kubectl --context minikube get namespace url-shortener
+kubectl --context minikube -n url-shortener create secret generic url-shortener-database \
+  --from-literal=DATABASE_URL='postgresql://url_shortener:url_shortener@host.docker.internal:5435/url_shortener' \
+  --dry-run=client -o yaml | kubectl --context minikube apply -f -
+kubectl --context minikube -n url-shortener get secret url-shortener-database
+kubectl --context minikube apply -k k8s
+kubectl --context minikube -n url-shortener rollout status statefulset/zookeeper --timeout=300s
+kubectl --context minikube -n url-shortener rollout status deployment/url-shortener --timeout=300s
+kubectl --context minikube -n url-shortener get pods
+```
+
+This assumes the application image from step 7 is still available in Minikube.
+If you deleted the Minikube cluster too, repeat steps 5–7 instead. Use your actual
+credentials if you changed the local defaults. If you already reapplied the
+deployment, creating the missing Secret allows its waiting pods to start.
+
+## Stop while keeping data
+
+For the Minikube setup:
+
+```bash
+# Stop port-forward with Ctrl+C in its terminal first.
+minikube stop -p minikube
+docker compose stop postgres
+```
+
+For the full Compose stack:
 
 ```bash
 docker compose down
 ```
 
-`docker compose down -v` also deletes the ensemble's persisted data.
+Docker volumes retain PostgreSQL and ZooKeeper data. `docker compose down -v`
+deletes those volumes. Deleting the Kubernetes namespace deletes its Secrets
+and PVCs; use the startup steps again when recreating it.
 
-To build and run only the application:
+## Schema and configuration
 
-```bash
-docker build -t url-shortener-service .
-docker run --rm --init -p 3000:3000 -e PORT=3000 -e GLOBAL_PREFIX=short-service url-shortener-service
-```
+`migrations/001_create_urls.sql` creates the `url_shortener.urls` table:
 
-### Local Node.js
+| Column         | Type          | Constraint                                    |
+| -------------- | ------------- | --------------------------------------------- |
+| `short_code`   | `varchar(11)` | Case-sensitive primary key; Base62 characters |
+| `original_url` | `text`        | Required, non-empty                           |
+| `created_at`   | `timestamptz` | Required, defaults to current timestamp       |
 
-```bash
-# development
-$ npm run start
+Migrations run in a transaction, record their names in `public.schema_migrations`,
+and serialize concurrent runners with an advisory lock. Add new numbered SQL
+files for schema changes; do not edit migrations already applied to a database.
+The application does not automatically synchronize its schema.
 
-# watch mode
-$ npm run start:dev
+`PORT`, `GLOBAL_PREFIX`, and `DATABASE_URL` are required and validated at startup.
+Local `.env` files are ignored by Git. Shell environment variables take precedence
+over `.env`. The application uses up to 10 PostgreSQL connections per replica.
+Readiness checks the database schema and ZooKeeper worker lease; liveness is
+independent of both dependencies.
 
-# production mode
-$ npm run start:prod
-```
+See [the Kubernetes guide](k8s/README.md) for worker lease inspection and production
+deployment considerations. NestJS Observe is configured in `src/app.module.ts`;
+replace its placeholder credentials with your own to enable telemetry.
 
-## Run tests
+## Development checks
 
-```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+With Node.js 24 installed, run from the project root:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npm ci
+npm run build
+npm test
+npm run test:e2e
+npm run lint
 ```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-This project is already instrumented. Create a free account at [observe.nestjs.com](https://observe.nestjs.com), add an application, and paste the generated app key and secret into the `ObserveModule.forRoot()` call in `src/app.module.ts`.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).

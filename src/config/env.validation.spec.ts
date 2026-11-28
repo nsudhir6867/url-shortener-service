@@ -28,6 +28,19 @@ describe('Environment validation', () => {
     ).toThrow(/GLOBAL_PREFIX/);
   });
 
+  it.each([undefined, '', 'https://localhost/db', 'invalid'])(
+    'rejects invalid database URL %j',
+    (url) => {
+      expect(() =>
+        validateEnvironment({
+          PORT: 3000,
+          GLOBAL_PREFIX: 'api',
+          DATABASE_URL: url,
+        }),
+      ).toThrow(/DATABASE_URL/);
+    },
+  );
+
   it('exposes the validated port as a number through ConfigService', async () => {
     const module = await Test.createTestingModule({
       imports: [
@@ -39,6 +52,7 @@ describe('Environment validation', () => {
               PORT: '3000',
               GLOBAL_PREFIX: 'short-service',
               PATH: '/usr/bin',
+              DATABASE_URL: 'postgresql://user:password@localhost/shortener',
             }),
         }),
       ],

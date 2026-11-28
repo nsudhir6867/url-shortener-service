@@ -4,11 +4,20 @@ import {
   type AppEnvironment,
 } from './app-env/app.validation.js';
 
-export type Environment = AppEnvironment;
+import {
+  databaseEnvironmentSchema,
+  type DatabaseEnvironment,
+} from './database-env/database.validation.js';
 
-const environmentSchema = Joi.object<Environment>().concat(appEnvironmentSchema);
+export type Environment = AppEnvironment & DatabaseEnvironment;
 
-export function validateEnvironment(config: Record<string, unknown>): Environment {
+const environmentSchema: Joi.ObjectSchema<Environment> = Joi.object()
+  .concat(appEnvironmentSchema)
+  .concat(databaseEnvironmentSchema);
+
+export function validateEnvironment(
+  config: Record<string, unknown>,
+): Environment {
   const { error, value } = environmentSchema.validate(config, {
     abortEarly: false,
     allowUnknown: true,
