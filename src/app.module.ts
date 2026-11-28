@@ -4,6 +4,9 @@ import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { validateEnvironment } from './config/env.validation.js';
+import { ShortenerModule } from './shortener/shortener.module.js';
+import { ZookeeperService } from './zookeeper/zookeeper.service.js';
+import { ZookeeperModule } from './zookeeper/zookeeper.module.js';
 import appConfig from './config/app-env/app.config.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -22,8 +25,10 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: 'YOUR_APP_SECRET',
       serviceId: 'url-shortener-service',
     }),
+    ShortenerModule,
+    ZookeeperModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, ZookeeperService],
 })
 export class AppModule {}
